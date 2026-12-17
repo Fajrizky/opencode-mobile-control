@@ -32,7 +32,12 @@
   .row > * { flex: 1; }
   .perm { background: #1b1f2a; border: 1px solid #2a2f3d; border-radius: 10px; padding: 10px; margin-bottom: 8px; }
   .perm .action { font-weight: 600; color: #f0b429; }
-  .perm .res { font-size: 13px; color: #9aa3b2; word-break: break-all; }
+  .perm .msg { font-size: 13px; color: #e6e8ee; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+  .perm .res { font-size: 13px; color: #9aa3b2; word-break: break-all; white-space: pre-wrap; margin-top: 4px; }
+  .perm .meta { margin: 6px 0 0; font-size: 11px; color: #9aa3b2; background: #12151c; border-radius: 6px; padding: 6px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  .perm details { margin-top: 6px; font-size: 12px; color: #9aa3b2; }
+  .perm details summary { cursor: pointer; }
+  .filter { margin-bottom: 6px; }
   .toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
     background: #2f6feb; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px;
     max-width: 90vw; text-align: center; display: none; z-index: 99; }
@@ -82,6 +87,7 @@
     <select id="agent"></select>
     <button id="switchAgent" class="secondary">Switch Agent</button>
     <label for="model">Switch Model</label>
+    <input id="modelFilter" class="filter" placeholder="Filter models (name or provider)" />
     <select id="model"></select>
     <button id="switchModel" class="secondary">Switch Model</button>
   </div>
@@ -181,7 +187,8 @@ async function loadAgents() {
   const data = r.data || r;
   const sel = $('agent');
   sel.innerHTML = '';
-  (Array.isArray(data) ? data : []).forEach(a => {
+  // Keep every primary/all agent (including custom and hidden ones); drop only subagents.
+  (Array.isArray(data) ? data : []).filter(a => a && a.mode !== 'subagent').forEach(a => {
     const o = document.createElement('option');
     o.value = a.id;
     o.textContent = a.name || a.id;
@@ -189,25 +196,39 @@ async function loadAgents() {
   });
 }
 
+let allModels = [];
+function renderModels() {
+  const sel = $('model');
+  sel.innerHTML = '';
+  const q = ($('modelFilter').value || '').trim().toLowerCase();
+  allModels
+    .filter(m => {
+      if (!q) return true;
+      const label = ((m.name || m.id || m.modelID) + ' ' + m.providerID).toLowerCase();
+      return label.includes(q);
+    })
+    .forEach(m => {
+      const o = document.createElement('option');
+      o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
+      const status = m.status && m.status !== 'active' ? ' [' + m.status + ']' : '';
+      o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')' + status;
+      sel.appendChild(o);
+    });
+}
+
 async function loadModels() {
   const r = await api('/api/model');
   const data = r.data || r;
-  const sel = $('model');
-  sel.innerHTML = '';
   const seen = new Map();
+  // Keep all models the server returns, regardless of status (enabled, beta, etc.).
   (Array.isArray(data) ? data : []).forEach(m => {
     const id = m.id || m.modelID;
     const key = m.providerID + '/' + id;
     if (!seen.has(key)) seen.set(key, m);
   });
-  [...seen.values()]
-    .sort((a, b) => String((a.name || a.id || a.modelID) + a.providerID).localeCompare(String((b.name || b.id || b.modelID) + b.providerID)))
-    .forEach(m => {
-      const o = document.createElement('option');
-      o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
-      o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')';
-      sel.appendChild(o);
-    });
+  allModels = [...seen.values()]
+    .sort((a, b) => String((a.name || a.id || a.modelID) + a.providerID).localeCompare(String((b.name || b.id || b.modelID) + b.providerID)));
+  renderModels();
 }
 
 function setPermStatus(text) {
@@ -239,14 +260,39 @@ async function loadPerms() {
       action.className = 'action';
       action.textContent = String(p.action ?? '');
 
-      const res = document.createElement('div');
-      res.className = 'res';
-      res.textContent = (Array.isArray(p.resources) ? p.resources : []).join(', ');
+      div.appendChild(action);
+
+      if (p.message) {
+        const msg = document.createElement('div');
+        msg.className = 'msg';
+        msg.textContent = String(p.message);
+        div.appendChild(msg);
+      }
+
+      const resources = Array.isArray(p.resources) ? p.resources : [];
+      if (resources.length > 0) {
+        const res = document.createElement('div');
+        res.className = 'res';
+        res.textContent = resources.join('\n');
+        div.appendChild(res);
+      }
+
+      if (p.metadata && typeof p.metadata === 'object' && Object.keys(p.metadata).length > 0) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Details';
+        const meta = document.createElement('pre');
+        meta.className = 'meta';
+        meta.textContent = JSON.stringify(p.metadata, null, 2);
+        details.append(summary, meta);
+        div.appendChild(details);
+      }
 
       const row = document.createElement('div');
       row.className = 'row';
       row.style.marginTop = '8px';
-      [['Approve', 'once', ''], ['Always', 'always', 'success'], ['Reject', 'reject', 'danger']].forEach(([label, act, cls]) => {
+      // Quick actions only approve once or reject; "Always allow" stays out of the mobile UI.
+      [['Approve', 'once', 'success'], ['Reject', 'reject', 'danger']].forEach(([label, act, cls]) => {
         const b = document.createElement('button');
         b.textContent = label;
         if (cls) b.className = cls;
@@ -262,7 +308,7 @@ async function loadPerms() {
         row.appendChild(b);
       });
 
-      div.append(action, res, row);
+      div.appendChild(row);
       container.appendChild(div);
     });
   } catch (e) {
@@ -296,6 +342,7 @@ $('saveConn').addEventListener('click', () => {
 $('testConn').addEventListener('click', testConn);
 $('refreshAll').addEventListener('click', refreshAll);
 $('session').addEventListener('change', loadPerms);
+$('modelFilter').addEventListener('input', renderModels);
 
 $('newSession').addEventListener('click', async () => {
   try {

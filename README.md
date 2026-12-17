@@ -26,6 +26,14 @@ Tested against `@opencode/plugin` 2.2.7 and the OpenCode 2.6.1 HTTP API (OpenCod
   - `/deny` — reject the first pending permission and report which action/resources it rejected.
 - **`mobile_control` tool** — actions: `list_sessions`, `list_agents`, `list_models`, `list_permissions`, `reply_permission`, `interrupt`, `compact`, `switch_agent`, `switch_model`. List actions return compact summaries.
 
+### Permission UI
+
+The panel and overlay render each pending permission with its full action, message, resources (one per line), and collapsible metadata. Quick buttons only offer **Approve** (once) and **Reject**; "Always allow" is intentionally not offered on mobile. The `/approve` slash command likewise approves once and reports the action/resources it approved.
+
+### Agent and model pickers
+
+Both pickers list everything the server returns: all primary/all agents including custom and hidden ones (subagents are excluded), and every model in `/api/model` regardless of status (enabled, beta, etc.), labeled with its provider and non-active status. The standalone panel also has a model filter box.
+
 ### Overlay userscript
 
 Floating button (`#mc-fab`) on pages that expose `/api/info` (the OpenCode web UI). Opens a panel with session selection, interrupt, compact, agent/model switch, and automatic polling of pending permissions while the panel is open and the tab is visible.

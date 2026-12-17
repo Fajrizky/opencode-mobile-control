@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OpenCode Mobile Control Overlay
 // @namespace    opencode-mobile-control
-// @version      0.2.1
+// @version      0.2.2
 // @description  Floating quick-action bar for OpenCode web UI on mobile
 // @license      MIT
 // @homepageURL  https://github.com/Fajrizky/opencode-mobile-control
@@ -41,7 +41,11 @@
       #mc-panel .row button { flex: 1; }
       #mc-panel .perm { background: #1b1f2a; border-radius: 8px; padding: 8px; margin: 6px 0; }
       #mc-panel .perm .act { color: #f0b429; font-weight: 600; font-size: 13px; }
-      #mc-panel .perm .res { font-size: 11px; color: #9aa3b2; word-break: break-all; }
+      #mc-panel .perm .msg { font-size: 12px; color: #e6e8ee; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+      #mc-panel .perm .res { font-size: 11px; color: #9aa3b2; word-break: break-all; white-space: pre-wrap; margin-top: 4px; }
+      #mc-panel .perm pre.meta { margin: 4px 0 0; font-size: 10px; color: #9aa3b2; background: #12151c; border-radius: 6px; padding: 6px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+      #mc-panel .perm details { margin-top: 4px; font-size: 11px; color: #9aa3b2; }
+      #mc-panel .perm details summary { cursor: pointer; }
       #mc-toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: #2f6feb; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 100000; }
       #mc-toast.show { display: block; }
       #mc-toast.err { background: #d64545; }
@@ -123,17 +127,21 @@
       const sel = document.getElementById('mc-model');
       sel.innerHTML = '';
       const seen = new Map();
+      // Keep every model the server returns, regardless of status (enabled, beta, etc.).
       data.forEach(m => {
         const id = m.id || m.modelID;
         const key = m.providerID + '/' + id;
         if (!seen.has(key)) seen.set(key, m);
       });
-      [...seen.values()].forEach(m => {
-        const o = document.createElement('option');
-        o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
-        o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')';
-        sel.appendChild(o);
-      });
+      [...seen.values()]
+        .sort((a, b) => String((a.name || a.id || a.modelID) + a.providerID).localeCompare(String((b.name || b.id || b.modelID) + b.providerID)))
+        .forEach(m => {
+          const o = document.createElement('option');
+          o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
+          const status = m.status && m.status !== 'active' ? ' [' + m.status + ']' : '';
+          o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')' + status;
+          sel.appendChild(o);
+        });
     }
     function setPermsStatus(text) {
       const c = document.getElementById('mc-perms');
@@ -161,18 +169,42 @@
           const act = document.createElement('div');
           act.className = 'act';
           act.textContent = String(p.action ?? '');
+          d.appendChild(act);
 
-          const res = document.createElement('div');
-          res.className = 'res';
-          res.textContent = (Array.isArray(p.resources) ? p.resources : []).join(', ');
+          if (p.message) {
+            const msg = document.createElement('div');
+            msg.className = 'msg';
+            msg.textContent = String(p.message);
+            d.appendChild(msg);
+          }
+
+          const resources = Array.isArray(p.resources) ? p.resources : [];
+          if (resources.length > 0) {
+            const res = document.createElement('div');
+            res.className = 'res';
+            res.textContent = resources.join('\n');
+            d.appendChild(res);
+          }
+
+          if (p.metadata && typeof p.metadata === 'object' && Object.keys(p.metadata).length > 0) {
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = 'Details';
+            const meta = document.createElement('pre');
+            meta.className = 'meta';
+            meta.textContent = JSON.stringify(p.metadata, null, 2);
+            details.append(summary, meta);
+            d.appendChild(details);
+          }
 
           const row = document.createElement('div');
           row.className = 'row';
           row.style.marginTop = '6px';
-          [['Approve', 'once', ''], ['Always', 'always', 'background:#2ea043'], ['Reject', 'reject', 'background:#d64545']].forEach(([label, decision, bg]) => {
+          // Quick actions only approve once or reject; "Always allow" stays out of the mobile UI.
+          [['Approve', 'once', 'background:#2ea043'], ['Reject', 'reject', 'background:#d64545']].forEach(([label, decision, bg]) => {
             const b = document.createElement('button');
             b.textContent = label;
-            if (bg) b.style.cssText = bg;
+            b.style.cssText = bg;
             b.addEventListener('click', async () => {
               try {
                 await api('/api/session/' + encodeURIComponent(sid) + '/permission/' + encodeURIComponent(p.id) + '/reply', {
@@ -185,7 +217,7 @@
             row.appendChild(b);
           });
 
-          d.append(act, res, row);
+          d.appendChild(row);
           c.appendChild(d);
         });
       } catch (e) {}
