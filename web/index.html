@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
@@ -38,8 +38,9 @@
     max-width: 90vw; text-align: center; display: none; z-index: 99; }
   .toast.show { display: block; }
   .toast.err { background: #d64545; }
-  .status { font-size: 13px; color: #9aa3b2; }
-  .toggle { display: flex; align-items: center; gap: 8px; }
+  .status { font-size: 13px; color: #9aa3b2; word-break: break-word; }
+  .toggle { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+  .toggle input { width: auto; }
 </style>
 </head>
 <body>
@@ -47,39 +48,40 @@
   <h1>OpenCode Mobile Control</h1>
 
   <div class="card">
-    <label>Server URL</label>
-    <input id="url" placeholder="http://192.168.1.10:4096" />
-    <label>Password</label>
-    <input id="pw" type="password" placeholder="server password" />
+    <label for="url">Server URL</label>
+    <input id="url" placeholder="http://192.168.1.10:4096" autocomplete="url" />
+    <label for="pw">Password</label>
+    <input id="pw" type="password" placeholder="server password" autocomplete="current-password" />
+    <label class="toggle"><input type="checkbox" id="remember" /> Remember password on this device</label>
     <div class="row">
-      <button id="saveConn">Simpan & Hubungkan</button>
+      <button id="saveConn">Save &amp; Connect</button>
       <button id="testConn" class="secondary">Test</button>
     </div>
     <div class="status" id="connStatus"></div>
   </div>
 
   <div class="card">
-    <label>Sesi Aktif</label>
+    <label for="session">Active Session</label>
     <select id="session"></select>
     <div class="row">
-      <button id="newSession" class="secondary">Sesi Baru</button>
+      <button id="newSession" class="secondary">New Session</button>
       <button id="refreshAll" class="secondary">Refresh</button>
     </div>
   </div>
 
-  <h2>Permission Pending</h2>
+  <h2>Pending Permissions</h2>
   <div id="perms"></div>
 
-  <h2>Aksi Cepat</h2>
+  <h2>Quick Actions</h2>
   <div class="card">
     <div class="row">
       <button id="interrupt" class="danger">Interrupt</button>
       <button id="compact" class="secondary">Compact</button>
     </div>
-    <label>Ganti Agent</label>
+    <label for="agent">Switch Agent</label>
     <select id="agent"></select>
     <button id="switchAgent" class="secondary">Switch Agent</button>
-    <label>Ganti Model</label>
+    <label for="model">Switch Model</label>
     <select id="model"></select>
     <button id="switchModel" class="secondary">Switch Model</button>
   </div>
@@ -88,9 +90,29 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let cfg = JSON.parse(localStorage.getItem('mc_cfg') || '{}');
-if (cfg.url) $('url').value = cfg.url;
-if (cfg.pw) $('pw').value = cfg.pw;
+
+// URL is kept in localStorage; the password goes to sessionStorage unless the user opts in.
+const LS_URL = 'mc_url';
+const LS_REMEMBER = 'mc_remember';
+const LS_PW = 'mc_pw_remember';
+const SS_PW = 'mc_pw';
+
+// Migrate the legacy single-object config (mc_cfg) from earlier versions.
+try {
+  const legacy = JSON.parse(localStorage.getItem('mc_cfg') || 'null');
+  if (legacy) {
+    if (legacy.url && !localStorage.getItem(LS_URL)) localStorage.setItem(LS_URL, legacy.url);
+    if (legacy.pw) sessionStorage.setItem(SS_PW, legacy.pw);
+    localStorage.removeItem('mc_cfg');
+  }
+} catch (e) { /* ignore corrupt legacy config */ }
+
+const remembered = localStorage.getItem(LS_REMEMBER) === '1';
+$('remember').checked = remembered;
+$('url').value = localStorage.getItem(LS_URL) || '';
+$('pw').value = remembered
+  ? (localStorage.getItem(LS_PW) || '')
+  : (sessionStorage.getItem(SS_PW) || '');
 
 function toast(msg, err=false) {
   const t = $('toast');
@@ -101,16 +123,25 @@ function toast(msg, err=false) {
 }
 
 function authHeader() {
-  return 'Basic ' + btoa('opencode:' + ($('pw').value || ''));
+  // UTF-8 safe (btoa alone throws on characters outside Latin-1).
+  const bytes = new TextEncoder().encode('opencode:' + ($('pw').value || ''));
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return 'Basic ' + btoa(binary);
 }
 function base() { return ($('url').value || '').replace(/\/$/, ''); }
 
 async function api(path, opts={}) {
   const url = base() + path;
-  const res = await fetch(url, {
-    ...opts,
-    headers: { 'Authorization': authHeader(), 'Content-Type': 'application/json', ...(opts.headers||{}) },
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      ...opts,
+      headers: { 'Authorization': authHeader(), 'Content-Type': 'application/json', ...(opts.headers||{}) },
+    });
+  } catch (e) {
+    throw new Error('Network or CORS error. Start OpenCode with --cors <this page origin> or serve this page from an allowed origin.');
+  }
   if (!res.ok) {
     const txt = await res.text();
     throw new Error(res.status + ' ' + txt.slice(0,200));
@@ -122,11 +153,11 @@ async function api(path, opts={}) {
 async function testConn() {
   try {
     await api('/api/info');
-    $('connStatus').textContent = 'Terhubung';
-    toast('Terhubung');
+    $('connStatus').textContent = 'Connected';
+    toast('Connected');
   } catch (e) {
-    $('connStatus').textContent = 'Gagal: ' + e.message;
-    toast('Gagal koneksi', true);
+    $('connStatus').textContent = 'Failed: ' + e.message;
+    toast('Connection failed', true);
   }
 }
 
@@ -163,12 +194,29 @@ async function loadModels() {
   const data = r.data || r;
   const sel = $('model');
   sel.innerHTML = '';
+  const seen = new Map();
   (Array.isArray(data) ? data : []).forEach(m => {
-    const o = document.createElement('option');
-    o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
-    o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')';
-    sel.appendChild(o);
+    const id = m.id || m.modelID;
+    const key = m.providerID + '/' + id;
+    if (!seen.has(key)) seen.set(key, m);
   });
+  [...seen.values()]
+    .sort((a, b) => String((a.name || a.id || a.modelID) + a.providerID).localeCompare(String((b.name || b.id || b.modelID) + b.providerID)))
+    .forEach(m => {
+      const o = document.createElement('option');
+      o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
+      o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')';
+      sel.appendChild(o);
+    });
+}
+
+function setPermStatus(text) {
+  const container = $('perms');
+  container.replaceChildren();
+  const el = document.createElement('div');
+  el.className = 'status';
+  el.textContent = text;
+  container.appendChild(el);
 }
 
 async function loadPerms() {
@@ -178,36 +226,47 @@ async function loadPerms() {
     const r = await api('/api/session/' + encodeURIComponent(sid) + '/permission');
     const data = r.data || r || [];
     const container = $('perms');
-    container.innerHTML = '';
+    container.replaceChildren();
     if (!Array.isArray(data) || data.length === 0) {
-      container.innerHTML = '<div class="status">Tidak ada permission pending.</div>';
+      setPermStatus('No pending permissions.');
       return;
     }
     data.forEach(p => {
       const div = document.createElement('div');
       div.className = 'perm';
-      div.innerHTML = `<div class="action">${p.action}</div>
-        <div class="res">${(p.resources||[]).join(', ')}</div>
-        <div class="row" style="margin-top:8px">
-          <button data-act="once">Approve</button>
-          <button data-act="always" class="success">Always</button>
-          <button data-act="reject" class="danger">Reject</button>
-        </div>`;
-      div.querySelectorAll('button').forEach(b => {
+
+      const action = document.createElement('div');
+      action.className = 'action';
+      action.textContent = String(p.action ?? '');
+
+      const res = document.createElement('div');
+      res.className = 'res';
+      res.textContent = (Array.isArray(p.resources) ? p.resources : []).join(', ');
+
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.marginTop = '8px';
+      [['Approve', 'once', ''], ['Always', 'always', 'success'], ['Reject', 'reject', 'danger']].forEach(([label, act, cls]) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        if (cls) b.className = cls;
         b.addEventListener('click', async () => {
           try {
             await api('/api/session/' + encodeURIComponent(sid) + '/permission/' + encodeURIComponent(p.id) + '/reply', {
-              method: 'POST', body: JSON.stringify({ decision: b.dataset.act })
+              method: 'POST', body: JSON.stringify({ decision: act })
             });
-            toast('Permission ' + b.dataset.act);
+            toast('Permission ' + act);
             loadPerms();
           } catch (e) { toast(e.message, true); }
         });
+        row.appendChild(b);
       });
+
+      div.append(action, res, row);
       container.appendChild(div);
     });
   } catch (e) {
-    $('perms').innerHTML = '<div class="status">Gagal load permissions.</div>';
+    setPermStatus('Failed to load permissions: ' + e.message);
   }
 }
 
@@ -220,8 +279,18 @@ async function refreshAll() {
 }
 
 $('saveConn').addEventListener('click', () => {
-  cfg = { url: $('url').value, pw: $('pw').value };
-  localStorage.setItem('mc_cfg', JSON.stringify(cfg));
+  const url = $('url').value;
+  const pw = $('pw').value;
+  localStorage.setItem(LS_URL, url);
+  if ($('remember').checked) {
+    localStorage.setItem(LS_REMEMBER, '1');
+    localStorage.setItem(LS_PW, pw);
+    sessionStorage.removeItem(SS_PW);
+  } else {
+    localStorage.setItem(LS_REMEMBER, '0');
+    localStorage.removeItem(LS_PW);
+    sessionStorage.setItem(SS_PW, pw);
+  }
   testConn().then(refreshAll);
 });
 $('testConn').addEventListener('click', testConn);
@@ -232,16 +301,25 @@ $('newSession').addEventListener('click', async () => {
   try {
     const r = await api('/api/session', { method: 'POST', body: JSON.stringify({ title: 'Mobile session' }) });
     const s = r.data || r;
-    toast('Sesi dibuat');
+    toast('Session created');
     await loadSessions();
-    $('session').value = s.id;
-    await loadPerms();
+    const sel = $('session');
+    if (s && s.id) {
+      if (![...sel.options].some(o => o.value === s.id)) {
+        const o = document.createElement('option');
+        o.value = s.id;
+        o.textContent = (s.title || s.id).slice(0, 40);
+        sel.appendChild(o);
+      }
+      sel.value = s.id;
+      await loadPerms();
+    }
   } catch (e) { toast(e.message, true); }
 });
 
 $('interrupt').addEventListener('click', async () => {
   const sid = $('session').value;
-  if (!sid) return toast('Pilih sesi', true);
+  if (!sid) return toast('Select a session', true);
   try {
     await api('/api/session/' + encodeURIComponent(sid) + '/interrupt?resume=false', { method: 'POST' });
     toast('Interrupted');
@@ -250,7 +328,7 @@ $('interrupt').addEventListener('click', async () => {
 
 $('compact').addEventListener('click', async () => {
   const sid = $('session').value;
-  if (!sid) return toast('Pilih sesi', true);
+  if (!sid) return toast('Select a session', true);
   try {
     await api('/api/session/' + encodeURIComponent(sid) + '/compact', { method: 'POST' });
     toast('Compacted');
@@ -260,7 +338,7 @@ $('compact').addEventListener('click', async () => {
 $('switchAgent').addEventListener('click', async () => {
   const sid = $('session').value;
   const agent = $('agent').value;
-  if (!sid || !agent) return toast('Pilih sesi & agent', true);
+  if (!sid || !agent) return toast('Select a session and agent', true);
   try {
     await api('/api/session/' + encodeURIComponent(sid) + '/agent', { method: 'POST', body: JSON.stringify({ agent }) });
     toast('Agent -> ' + agent);
@@ -269,7 +347,7 @@ $('switchAgent').addEventListener('click', async () => {
 
 $('switchModel').addEventListener('click', async () => {
   const sid = $('session').value;
-  if (!sid) return toast('Pilih sesi', true);
+  if (!sid) return toast('Select a session', true);
   try {
     const m = JSON.parse($('model').value);
     await api('/api/session/' + encodeURIComponent(sid) + '/model', { method: 'POST', body: JSON.stringify({ model: m }) });
@@ -277,9 +355,11 @@ $('switchModel').addEventListener('click', async () => {
   } catch (e) { toast(e.message, true); }
 });
 
-// auto connect on load
-if (cfg.url) { testConn().then(() => refreshAll()); }
-setInterval(() => { if ($('session').value) loadPerms(); }, 5000);
+// Auto connect on load.
+if ($('url').value) { testConn().then(() => refreshAll()); }
+setInterval(() => {
+  if (document.visibilityState === 'visible' && $('session').value) loadPerms();
+}, 5000);
 </script>
 </body>
 </html>

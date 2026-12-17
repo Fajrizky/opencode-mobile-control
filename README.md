@@ -4,6 +4,8 @@ An [OpenCode](https://opencode.ai) plugin plus mobile-friendly web controls for 
 
 > Community project, not affiliated with or endorsed by the OpenCode team.
 
+Tested against `@opencode/plugin` 2.2.7 and the OpenCode 2.6.1 HTTP API (OpenCode CLI 2.5.x).
+
 ## Components
 
 | Path | What it is |
@@ -18,25 +20,30 @@ An [OpenCode](https://opencode.ai) plugin plus mobile-friendly web controls for 
   - `/mc` — show Mobile Control help.
   - `/interrupt` — interrupt the current session.
   - `/compact` — compact the current session.
-  - `/approve` — approve the first pending permission (once).
-  - `/deny` — reject the first pending permission.
-- **`mobile_control` tool** — actions: `list_sessions`, `list_agents`, `list_models`, `list_permissions`, `reply_permission`, `interrupt`, `compact`, `switch_agent`, `switch_model`.
+  - `/approve` — approve the first pending permission (once) and report which action/resources it approved.
+  - `/deny` — reject the first pending permission and report which action/resources it rejected.
+- **`mobile_control` tool** — actions: `list_sessions`, `list_agents`, `list_models`, `list_permissions`, `reply_permission`, `interrupt`, `compact`, `switch_agent`, `switch_model`. List actions return compact summaries.
 
 ### Overlay userscript
 
-Floating button (`#mc-fab`) on pages that expose `/api/info` (the OpenCode web UI). Opens a panel with session selection, interrupt, compact, agent/model switch, and automatic polling of pending permissions.
+Floating button (`#mc-fab`) on pages that expose `/api/info` (the OpenCode web UI). Opens a panel with session selection, interrupt, compact, agent/model switch, and automatic polling of pending permissions while the panel is open and the tab is visible.
+
+By default it matches `localhost`, `127.0.0.1`, `[::1]`, and private LAN addresses (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`, `*.local`). If you reach OpenCode through another hostname (for example a tunnel), add a `@match` line for it.
 
 ### Standalone panel
 
-Open `web/index.html` in a mobile browser (local file or any static host). Enter the OpenCode server URL (for example `http://192.168.0.10:4096`) and server password, then control sessions from the panel.
+Open `web/index.html` in a mobile browser from an allowed origin (see **CORS** below). Enter the OpenCode server URL (for example `http://192.168.0.10:4096`) and server password, then control sessions from the panel.
+
+The server expects HTTP Basic auth with username `opencode` and your OpenCode server password; the panel handles that for you.
 
 ## Setup
 
 1. Clone this repository and install dependencies:
 
    ```sh
-   npm install
+   npm ci
    npm run typecheck
+   npm test
    ```
 
 2. Register the plugin in `~/.config/opencode/opencode.jsonc`:
@@ -54,30 +61,48 @@ Open `web/index.html` in a mobile browser (local file or any static host). Enter
 3. Expose the OpenCode server to your phone (same LAN or a private network such as Tailscale):
 
    ```sh
-   opencode service set hostname 0.0.0.0
-   opencode service start
-   # or
    opencode serve --hostname 0.0.0.0 --port 4096
    ```
 
 4. Use either:
-   - **Userscript**: install `web/opencode-mobile-overlay.user.js` in Tampermonkey or Kiwi Browser and open the OpenCode web UI.
-   - **Panel**: open `web/index.html` on the phone and connect with the server URL and password.
+   - **Userscript**: install `web/opencode-mobile-overlay.user.js` in Tampermonkey or Kiwi Browser and open the OpenCode web UI. The web UI is same-origin, so no CORS setup is needed.
+   - **Panel**: serve `web/index.html` from an origin the server allows, then connect with the server URL and password.
+
+### CORS (standalone panel only)
+
+The OpenCode server only sends `Access-Control-Allow-Origin` for `http://localhost:*` and `http://127.0.0.1:*` origins by default. A `file://` page sends `Origin: null`, and a page served from another host or port gets no CORS header, so the browser blocks the requests.
+
+Pick one of these:
+
+- Serve the panel from the same machine as OpenCode and open `http://localhost:<port>/index.html` in a browser on that machine (or forward the port to your phone with SSH).
+- Or allow the panel's origin explicitly when starting OpenCode:
+
+  ```sh
+  opencode serve --hostname 0.0.0.0 --port 4096 --cors http://192.168.0.10:8080
+  ```
+
+  where `http://192.168.0.10:8080` is the origin serving `web/index.html` (repeat `--cors` for more origins).
 
 ## Security notes
 
 - Anyone who can reach the exposed OpenCode server and has the password can control the agent. Expose it only on a trusted network (LAN, Tailscale) and never on the public internet.
-- The standalone panel stores the server URL and password in browser `localStorage` (`mc_cfg`). Clear browser data when using a shared device.
-- `new Function` is not used and no external scripts are loaded; the panel talks only to the OpenCode server you enter.
+- The panel stores the server URL in `localStorage`. The password goes to `sessionStorage` (cleared when the tab closes) and is written to `localStorage` only when **Remember password on this device** is checked.
+- Permission data is rendered with `textContent`; do not replace that with `innerHTML` for server-provided strings.
+- The userscript runs only on local/private origins by default and does not run in frames (`@noframes`).
 
 ## Development
 
 ```sh
-npm install
+npm ci
 npm run typecheck   # tsc --noEmit
+npm test            # node:test smoke tests
 ```
 
-Source layout: `src/` (plugin), `web/` (static UI). TypeScript targets ES2022 with `strict: true`.
+CI (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, and `npm test` on pushes and pull requests.
+
+Source layout: `src/` (plugin), `web/` (static UI), `test/` (smoke tests). TypeScript targets ES2022 with `strict: true`.
+
+`package.json` exports `./src/index.ts` directly (raw TypeScript). That is what OpenCode loads for a local-path plugin; this package is not published to npm.
 
 ## License
 

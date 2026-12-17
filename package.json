@@ -1,6 +1,6 @@
 {
   "name": "opencode-mobile-control",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenCode plugin + mobile web control panel for driving OpenCode sessions from a mobile browser",
   "type": "module",
   "license": "MIT",
@@ -20,12 +20,16 @@
     "android",
     "userscript"
   ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
   "files": ["src", "web"],
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test"
   },
   "dependencies": {
     "@opencode/plugin": "^2.2.7"

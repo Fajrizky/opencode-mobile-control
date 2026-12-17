@@ -1,9 +1,16 @@
 // ==UserScript==
 // @name         OpenCode Mobile Control Overlay
 // @namespace    opencode-mobile-control
-// @version      0.1.0
+// @version      0.2.0
 // @description  Floating quick-action bar for OpenCode web UI on mobile
-// @match        *://*/*
+// @license      MIT
+// @homepageURL  https://github.com/Fajrizky/opencode-mobile-control
+// @supportURL   https://github.com/Fajrizky/opencode-mobile-control/issues
+// @match        http://localhost:*/*
+// @match        http://127.0.0.1:*/*
+// @match        http://[::1]:*/*
+// @include      /^https?:\/\/(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|[a-z0-9-]+\.local)(:\d+)?(\/|$)/
+// @noframes
 // @grant        none
 // @run-at       document-end
 // ==/UserScript==
@@ -32,6 +39,7 @@
       #mc-panel .row button { flex: 1; }
       #mc-panel .perm { background: #1b1f2a; border-radius: 8px; padding: 8px; margin: 6px 0; }
       #mc-panel .perm .act { color: #f0b429; font-weight: 600; font-size: 13px; }
+      #mc-panel .perm .res { font-size: 11px; color: #9aa3b2; word-break: break-all; }
       #mc-toast { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: #2f6feb; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 100000; }
       #mc-toast.show { display: block; }
       #mc-toast.err { background: #d64545; }
@@ -72,7 +80,12 @@
     }
 
     async function api(path, opts) {
-      const r = await fetch(path, Object.assign({ credentials: 'include', headers: { 'Content-Type': 'application/json' } }, opts || {}));
+      let r;
+      try {
+        r = await fetch(path, Object.assign({ credentials: 'include', headers: { 'Content-Type': 'application/json' } }, opts || {}));
+      } catch (e) {
+        throw new Error('Network error');
+      }
       if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 120));
       if (r.status === 204) return null;
       return r.json();
@@ -107,12 +120,28 @@
       const data = r.data || [];
       const sel = document.getElementById('mc-model');
       sel.innerHTML = '';
+      const seen = new Map();
       data.forEach(m => {
+        const id = m.id || m.modelID;
+        const key = m.providerID + '/' + id;
+        if (!seen.has(key)) seen.set(key, m);
+      });
+      [...seen.values()].forEach(m => {
         const o = document.createElement('option');
         o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
         o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')';
         sel.appendChild(o);
       });
+    }
+    function setPermsStatus(text) {
+      const c = document.getElementById('mc-perms');
+      c.replaceChildren();
+      const el = document.createElement('div');
+      el.style.fontSize = '12px';
+      el.style.color = '#9aa3b2';
+      el.style.margin = '6px 0';
+      el.textContent = text;
+      c.appendChild(el);
     }
     async function loadPerms() {
       const sid = document.getElementById('mc-session').value;
@@ -121,28 +150,40 @@
         const r = await api('/api/session/' + encodeURIComponent(sid) + '/permission');
         const data = r.data || [];
         const c = document.getElementById('mc-perms');
-        c.innerHTML = '';
-        if (!data.length) { c.innerHTML = '<div style="font-size:12px;color:#9aa3b2;margin:6px 0">No pending permissions.</div>'; return; }
+        c.replaceChildren();
+        if (!data.length) { setPermsStatus('No pending permissions.'); return; }
         data.forEach(p => {
           const d = document.createElement('div');
           d.className = 'perm';
-          d.innerHTML = `<div class="act">${p.action}</div><div style="font-size:11px;color:#9aa3b2;word-break:break-all">${(p.resources||[]).join(', ')}</div>
-            <div class="row" style="margin-top:6px">
-              <button data-act="once">Approve</button>
-              <button data-act="always" style="background:#2ea043">Always</button>
-              <button data-act="reject" style="background:#d64545">Reject</button>
-            </div>`;
-          d.querySelectorAll('button').forEach(b => {
+
+          const act = document.createElement('div');
+          act.className = 'act';
+          act.textContent = String(p.action ?? '');
+
+          const res = document.createElement('div');
+          res.className = 'res';
+          res.textContent = (Array.isArray(p.resources) ? p.resources : []).join(', ');
+
+          const row = document.createElement('div');
+          row.className = 'row';
+          row.style.marginTop = '6px';
+          [['Approve', 'once', ''], ['Always', 'always', 'background:#2ea043'], ['Reject', 'reject', 'background:#d64545']].forEach(([label, decision, bg]) => {
+            const b = document.createElement('button');
+            b.textContent = label;
+            if (bg) b.style.cssText = bg;
             b.addEventListener('click', async () => {
               try {
                 await api('/api/session/' + encodeURIComponent(sid) + '/permission/' + encodeURIComponent(p.id) + '/reply', {
-                  method: 'POST', body: JSON.stringify({ decision: b.dataset.act })
+                  method: 'POST', body: JSON.stringify({ decision })
                 });
-                showToast('Permission ' + b.dataset.act);
+                showToast('Permission ' + decision);
                 loadPerms();
               } catch (e) { showToast(e.message, true); }
             });
+            row.appendChild(b);
           });
+
+          d.append(act, res, row);
           c.appendChild(d);
         });
       } catch (e) {}
@@ -188,6 +229,8 @@
     });
     document.getElementById('mc-session').addEventListener('change', loadPerms);
 
-    setInterval(() => { if (panel.classList.contains('show')) loadPerms(); }, 5000);
+    setInterval(() => {
+      if (panel.classList.contains('show') && document.visibilityState === 'visible') loadPerms();
+    }, 5000);
   }
 })();

@@ -1,5 +1,13 @@
 import { Plugin } from "@opencode/plugin"
 
+type PermissionLike = { id: string; action?: string; resources?: string[] }
+
+function permissionSummary(permission: PermissionLike): string {
+  const action = permission.action || "unknown action"
+  const resources = Array.isArray(permission.resources) ? permission.resources : []
+  return resources.length > 0 ? `${action} [${resources.join(", ")}]` : action
+}
+
 export default Plugin.define({
   id: "mobile-control",
   async setup(ctx) {
@@ -44,8 +52,9 @@ export default Plugin.define({
           await ctx.session.synthetic({ sessionID: sid, text: "No pending permissions." })
           return
         }
-        await ctx.permission.reply({ sessionID: sid, requestID: list[0].id, decision: "once" })
-        await ctx.session.synthetic({ sessionID: sid, text: `Approved ${list[0].id}` })
+        const first: PermissionLike = list[0]
+        await ctx.permission.reply({ sessionID: sid, requestID: first.id, decision: "once" })
+        await ctx.session.synthetic({ sessionID: sid, text: `Approved ${first.id}: ${permissionSummary(first)}` })
       })
 
       mk("deny", "Reject first pending permission", async (sid) => {
@@ -55,8 +64,9 @@ export default Plugin.define({
           await ctx.session.synthetic({ sessionID: sid, text: "No pending permissions." })
           return
         }
-        await ctx.permission.reply({ sessionID: sid, requestID: list[0].id, decision: "reject" })
-        await ctx.session.synthetic({ sessionID: sid, text: `Rejected ${list[0].id}` })
+        const first: PermissionLike = list[0]
+        await ctx.permission.reply({ sessionID: sid, requestID: first.id, decision: "reject" })
+        await ctx.session.synthetic({ sessionID: sid, text: `Rejected ${first.id}: ${permissionSummary(first)}` })
       })
     })
 
@@ -105,23 +115,44 @@ export default Plugin.define({
           switch (input.action) {
             case "list_sessions": {
               const page = await ctx.session.list({ directory: ctx.location.directory, limit: 50 })
-              const items = (page as any)?.data ?? page
-              return { content: JSON.stringify(items, null, 2) }
+              const items: any[] = (page as any)?.data ?? page
+              // Trimmed so a mobile client does not dump 50 full session records into the model context.
+              const compact = (Array.isArray(items) ? items : []).map((s: any) => ({
+                id: s?.id,
+                title: s?.title,
+                projectID: s?.projectID,
+              }))
+              return { content: JSON.stringify(compact, null, 2) }
             }
             case "list_agents": {
               const res = await ctx.agent.list()
-              const items = (res as any)?.data ?? res
-              return { content: JSON.stringify(items, null, 2) }
+              const items: any[] = (res as any)?.data ?? res
+              const compact = (Array.isArray(items) ? items : []).map((a: any) => ({
+                id: a?.id,
+                name: a?.name,
+                mode: a?.mode,
+              }))
+              return { content: JSON.stringify(compact, null, 2) }
             }
             case "list_models": {
               const res = await ctx.model.list()
-              const items = (res as any)?.data ?? res
-              return { content: JSON.stringify(items, null, 2) }
+              const items: any[] = (res as any)?.data ?? res
+              const compact = (Array.isArray(items) ? items : []).map((m: any) => ({
+                providerID: m?.providerID,
+                id: m?.id || m?.modelID,
+                name: m?.name,
+              }))
+              return { content: JSON.stringify(compact, null, 2) }
             }
             case "list_permissions": {
               const res = await ctx.permission.list({ sessionID: sid })
-              const items = (res as any)?.data ?? res
-              return { content: JSON.stringify(items, null, 2) }
+              const items: any[] = (res as any)?.data ?? res
+              const compact = (Array.isArray(items) ? items : []).map((p: any) => ({
+                id: p?.id,
+                action: p?.action,
+                resources: p?.resources,
+              }))
+              return { content: JSON.stringify(compact, null, 2) }
             }
             case "reply_permission": {
               await ctx.permission.reply({
