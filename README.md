@@ -78,7 +78,22 @@ The server expects HTTP Basic auth with username `opencode` and your OpenCode se
 
 4. Use either:
    - **Userscript**: install `web/opencode-mobile-overlay.user.js` in Tampermonkey or Kiwi Browser and open the OpenCode web UI. The web UI is same-origin, so no CORS setup is needed.
-   - **Panel**: serve `web/index.html` from an origin the server allows, then connect with the server URL and password.
+   - **Panel**: serve `web/index.html` from an origin the server allows (simplest: `npm run panel` then open `http://localhost:8080/index.html`), then connect with the server URL and password.
+
+### Quick start with an SSH tunnel
+
+If you reach the computer running OpenCode over SSH (this also covers the native app's missing SSH support), forward the server port and serve the panel on localhost:
+
+```sh
+# On the phone/laptop terminal, or in Termius/etc.:
+ssh -L 4096:localhost:4096 user@your-server
+# On the machine running OpenCode:
+npm run panel          # serves http://localhost:8080/index.html
+```
+
+Then open `http://localhost:4096` for the OpenCode web UI (the overlay works there without extra setup) or `http://localhost:8080/index.html` for the panel. Both origins are `localhost`, which the OpenCode server allows via CORS without `--cors`.
+
+Use `npm run panel -- 9000` to change the port, or `HOST=0.0.0.0 npm run panel` to listen on the LAN (then start OpenCode with `--cors http://<host>:<port>`).
 
 ### CORS (standalone panel only)
 
@@ -112,7 +127,7 @@ npm test            # node:test smoke tests
 
 CI (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, and `npm test` on pushes and pull requests.
 
-Source layout: `src/` (plugin), `web/` (static UI), `test/` (smoke tests). TypeScript targets ES2022 with `strict: true`.
+Source layout: `src/` (plugin), `web/` (static UI), `scripts/serve-panel.mjs` (local panel server), `test/` (smoke tests). TypeScript targets ES2022 with `strict: true`.
 
 `package.json` exports `./src/index.ts` directly (raw TypeScript). That is what OpenCode loads for a local-path plugin; this package is not published to npm.
 
