@@ -1,6 +1,6 @@
 {
   "name": "opencode-mobile-control",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "OpenCode plugin + mobile web control panel for driving OpenCode sessions from a mobile browser",
   "type": "module",
   "license": "MIT",

@@ -36,5 +36,7 @@ test('userscript is scoped to local/private origins and does not run in frames',
   assert.match(source, /@match\s+http:\/\/localhost:\*\/\*/)
   assert.match(source, /@noframes/)
   assert.match(source, /@license\s+MIT/)
+  assert.match(source, /@downloadURL\s+https:\/\/raw\.githubusercontent\.com\/Fajrizky\/opencode-mobile-control\/main\/web\/opencode-mobile-overlay\.user\.js/)
+  assert.match(source, /@updateURL\s+https:\/\/raw\.githubusercontent\.com\/Fajrizky\/opencode-mobile-control\/main\/web\/opencode-mobile-overlay\.user\.js/)
   assert.ok(!source.includes('@match        *://*/*'), 'userscript must not match every site')
 })

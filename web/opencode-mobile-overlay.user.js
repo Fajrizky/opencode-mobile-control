@@ -1,11 +1,13 @@
 // ==UserScript==
 // @name         OpenCode Mobile Control Overlay
 // @namespace    opencode-mobile-control
-// @version      0.2.0
+// @version      0.2.1
 // @description  Floating quick-action bar for OpenCode web UI on mobile
 // @license      MIT
 // @homepageURL  https://github.com/Fajrizky/opencode-mobile-control
 // @supportURL   https://github.com/Fajrizky/opencode-mobile-control/issues
+// @downloadURL  https://raw.githubusercontent.com/Fajrizky/opencode-mobile-control/main/web/opencode-mobile-overlay.user.js
+// @updateURL    https://raw.githubusercontent.com/Fajrizky/opencode-mobile-control/main/web/opencode-mobile-overlay.user.js
 // @match        http://localhost:*/*
 // @match        http://127.0.0.1:*/*
 // @match        http://[::1]:*/*

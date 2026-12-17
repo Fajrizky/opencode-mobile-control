@@ -4,6 +4,8 @@ An [OpenCode](https://opencode.ai) plugin plus mobile-friendly web controls for 
 
 > Community project, not affiliated with or endorsed by the OpenCode team.
 
+![OpenCode Mobile Control panel](docs/panel.png)
+
 Tested against `@opencode/plugin` 2.2.7 and the OpenCode 2.6.1 HTTP API (OpenCode CLI 2.5.x).
 
 ## Components
@@ -29,6 +31,8 @@ Tested against `@opencode/plugin` 2.2.7 and the OpenCode 2.6.1 HTTP API (OpenCod
 Floating button (`#mc-fab`) on pages that expose `/api/info` (the OpenCode web UI). Opens a panel with session selection, interrupt, compact, agent/model switch, and automatic polling of pending permissions while the panel is open and the tab is visible.
 
 By default it matches `localhost`, `127.0.0.1`, `[::1]`, and private LAN addresses (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`, `*.local`). If you reach OpenCode through another hostname (for example a tunnel), add a `@match` line for it.
+
+The script's `@updateURL`/`@downloadURL` point at the `main` branch on GitHub, so Tampermonkey can check for updates automatically.
 
 ### Standalone panel
 
