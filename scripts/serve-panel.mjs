@@ -13,9 +13,21 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+}
+
+const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data:; connect-src http: https:; manifest-src 'self'; " +
+  "worker-src 'self'; base-uri 'none'"
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': CSP,
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
 }
 
 export function createPanelServer() {
@@ -38,6 +50,7 @@ export function createPanelServer() {
       }
       const data = await readFile(file)
       res.writeHead(200, {
+        ...SECURITY_HEADERS,
         'Content-Type': MIME[extname(file).toLowerCase()] || 'application/octet-stream',
         'Cache-Control': 'no-cache',
       })
