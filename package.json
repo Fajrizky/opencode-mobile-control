@@ -1,0 +1,36 @@
+{
+  "name": "opencode-mobile-control",
+  "version": "0.1.0",
+  "description": "OpenCode plugin + mobile web control panel for driving OpenCode sessions from a mobile browser",
+  "type": "module",
+  "license": "MIT",
+  "author": "Fajrizky",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fajrizky/opencode-mobile-control.git"
+  },
+  "homepage": "https://github.com/Fajrizky/opencode-mobile-control#readme",
+  "bugs": {
+    "url": "https://github.com/Fajrizky/opencode-mobile-control/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "mobile",
+    "android",
+    "userscript"
+  ],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "web"],
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.2.7"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

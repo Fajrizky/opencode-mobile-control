@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>OpenCode Mobile Control</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0b0d12; color: #e6e8ee; font-size: 16px;
+  }
+  .container { max-width: 480px; margin: 0 auto; padding: 12px; }
+  h1 { font-size: 20px; margin: 8px 0 12px; }
+  h2 { font-size: 16px; margin: 16px 0 8px; color: #9aa3b2; }
+  .card { background: #151821; border: 1px solid #232734; border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  label { display: block; font-size: 13px; color: #9aa3b2; margin-bottom: 4px; }
+  input, select, button {
+    width: 100%; padding: 12px; font-size: 16px; border-radius: 10px;
+    border: 1px solid #2a2f3d; background: #1b1f2a; color: #e6e8ee;
+  }
+  button {
+    border: none; background: #2f6feb; color: #fff; font-weight: 600; cursor: pointer;
+    margin-top: 8px;
+  }
+  button.secondary { background: #2a2f3d; }
+  button.danger { background: #d64545; }
+  button.success { background: #2ea043; }
+  button:disabled { opacity: 0.5; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .perm { background: #1b1f2a; border: 1px solid #2a2f3d; border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+  .perm .action { font-weight: 600; color: #f0b429; }
+  .perm .res { font-size: 13px; color: #9aa3b2; word-break: break-all; }
+  .toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+    background: #2f6feb; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px;
+    max-width: 90vw; text-align: center; display: none; z-index: 99; }
+  .toast.show { display: block; }
+  .toast.err { background: #d64545; }
+  .status { font-size: 13px; color: #9aa3b2; }
+  .toggle { display: flex; align-items: center; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>OpenCode Mobile Control</h1>
+
+  <div class="card">
+    <label>Server URL</label>
+    <input id="url" placeholder="http://192.168.1.10:4096" />
+    <label>Password</label>
+    <input id="pw" type="password" placeholder="server password" />
+    <div class="row">
+      <button id="saveConn">Simpan & Hubungkan</button>
+      <button id="testConn" class="secondary">Test</button>
+    </div>
+    <div class="status" id="connStatus"></div>
+  </div>
+
+  <div class="card">
+    <label>Sesi Aktif</label>
+    <select id="session"></select>
+    <div class="row">
+      <button id="newSession" class="secondary">Sesi Baru</button>
+      <button id="refreshAll" class="secondary">Refresh</button>
+    </div>
+  </div>
+
+  <h2>Permission Pending</h2>
+  <div id="perms"></div>
+
+  <h2>Aksi Cepat</h2>
+  <div class="card">
+    <div class="row">
+      <button id="interrupt" class="danger">Interrupt</button>
+      <button id="compact" class="secondary">Compact</button>
+    </div>
+    <label>Ganti Agent</label>
+    <select id="agent"></select>
+    <button id="switchAgent" class="secondary">Switch Agent</button>
+    <label>Ganti Model</label>
+    <select id="model"></select>
+    <button id="switchModel" class="secondary">Switch Model</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cfg = JSON.parse(localStorage.getItem('mc_cfg') || '{}');
+if (cfg.url) $('url').value = cfg.url;
+if (cfg.pw) $('pw').value = cfg.pw;
+
+function toast(msg, err=false) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.className = 'toast', 2500);
+}
+
+function authHeader() {
+  return 'Basic ' + btoa('opencode:' + ($('pw').value || ''));
+}
+function base() { return ($('url').value || '').replace(/\/$/, ''); }
+
+async function api(path, opts={}) {
+  const url = base() + path;
+  const res = await fetch(url, {
+    ...opts,
+    headers: { 'Authorization': authHeader(), 'Content-Type': 'application/json', ...(opts.headers||{}) },
+  });
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(res.status + ' ' + txt.slice(0,200));
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+async function testConn() {
+  try {
+    await api('/api/info');
+    $('connStatus').textContent = 'Terhubung';
+    toast('Terhubung');
+  } catch (e) {
+    $('connStatus').textContent = 'Gagal: ' + e.message;
+    toast('Gagal koneksi', true);
+  }
+}
+
+async function loadSessions() {
+  const r = await api('/api/session?limit=50');
+  const data = r.data || r;
+  const sel = $('session');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  (Array.isArray(data) ? data : []).forEach(s => {
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = (s.title || s.id).slice(0,40);
+    sel.appendChild(o);
+  });
+  if (prev && [...sel.options].some(o=>o.value===prev)) sel.value = prev;
+}
+
+async function loadAgents() {
+  const r = await api('/api/agent');
+  const data = r.data || r;
+  const sel = $('agent');
+  sel.innerHTML = '';
+  (Array.isArray(data) ? data : []).forEach(a => {
+    const o = document.createElement('option');
+    o.value = a.id;
+    o.textContent = a.name || a.id;
+    sel.appendChild(o);
+  });
+}
+
+async function loadModels() {
+  const r = await api('/api/model');
+  const data = r.data || r;
+  const sel = $('model');
+  sel.innerHTML = '';
+  (Array.isArray(data) ? data : []).forEach(m => {
+    const o = document.createElement('option');
+    o.value = JSON.stringify({ providerID: m.providerID, id: m.id || m.modelID });
+    o.textContent = (m.name || m.id || m.modelID) + ' (' + m.providerID + ')';
+    sel.appendChild(o);
+  });
+}
+
+async function loadPerms() {
+  const sid = $('session').value;
+  if (!sid) return;
+  try {
+    const r = await api('/api/session/' + encodeURIComponent(sid) + '/permission');
+    const data = r.data || r || [];
+    const container = $('perms');
+    container.innerHTML = '';
+    if (!Array.isArray(data) || data.length === 0) {
+      container.innerHTML = '<div class="status">Tidak ada permission pending.</div>';
+      return;
+    }
+    data.forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'perm';
+      div.innerHTML = `<div class="action">${p.action}</div>
+        <div class="res">${(p.resources||[]).join(', ')}</div>
+        <div class="row" style="margin-top:8px">
+          <button data-act="once">Approve</button>
+          <button data-act="always" class="success">Always</button>
+          <button data-act="reject" class="danger">Reject</button>
+        </div>`;
+      div.querySelectorAll('button').forEach(b => {
+        b.addEventListener('click', async () => {
+          try {
+            await api('/api/session/' + encodeURIComponent(sid) + '/permission/' + encodeURIComponent(p.id) + '/reply', {
+              method: 'POST', body: JSON.stringify({ decision: b.dataset.act })
+            });
+            toast('Permission ' + b.dataset.act);
+            loadPerms();
+          } catch (e) { toast(e.message, true); }
+        });
+      });
+      container.appendChild(div);
+    });
+  } catch (e) {
+    $('perms').innerHTML = '<div class="status">Gagal load permissions.</div>';
+  }
+}
+
+async function refreshAll() {
+  try {
+    await Promise.all([loadSessions(), loadAgents(), loadModels()]);
+    await loadPerms();
+    toast('Refreshed');
+  } catch (e) { toast(e.message, true); }
+}
+
+$('saveConn').addEventListener('click', () => {
+  cfg = { url: $('url').value, pw: $('pw').value };
+  localStorage.setItem('mc_cfg', JSON.stringify(cfg));
+  testConn().then(refreshAll);
+});
+$('testConn').addEventListener('click', testConn);
+$('refreshAll').addEventListener('click', refreshAll);
+$('session').addEventListener('change', loadPerms);
+
+$('newSession').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/session', { method: 'POST', body: JSON.stringify({ title: 'Mobile session' }) });
+    const s = r.data || r;
+    toast('Sesi dibuat');
+    await loadSessions();
+    $('session').value = s.id;
+    await loadPerms();
+  } catch (e) { toast(e.message, true); }
+});
+
+$('interrupt').addEventListener('click', async () => {
+  const sid = $('session').value;
+  if (!sid) return toast('Pilih sesi', true);
+  try {
+    await api('/api/session/' + encodeURIComponent(sid) + '/interrupt?resume=false', { method: 'POST' });
+    toast('Interrupted');
+  } catch (e) { toast(e.message, true); }
+});
+
+$('compact').addEventListener('click', async () => {
+  const sid = $('session').value;
+  if (!sid) return toast('Pilih sesi', true);
+  try {
+    await api('/api/session/' + encodeURIComponent(sid) + '/compact', { method: 'POST' });
+    toast('Compacted');
+  } catch (e) { toast(e.message, true); }
+});
+
+$('switchAgent').addEventListener('click', async () => {
+  const sid = $('session').value;
+  const agent = $('agent').value;
+  if (!sid || !agent) return toast('Pilih sesi & agent', true);
+  try {
+    await api('/api/session/' + encodeURIComponent(sid) + '/agent', { method: 'POST', body: JSON.stringify({ agent }) });
+    toast('Agent -> ' + agent);
+  } catch (e) { toast(e.message, true); }
+});
+
+$('switchModel').addEventListener('click', async () => {
+  const sid = $('session').value;
+  if (!sid) return toast('Pilih sesi', true);
+  try {
+    const m = JSON.parse($('model').value);
+    await api('/api/session/' + encodeURIComponent(sid) + '/model', { method: 'POST', body: JSON.stringify({ model: m }) });
+    toast('Model switched');
+  } catch (e) { toast(e.message, true); }
+});
+
+// auto connect on load
+if (cfg.url) { testConn().then(() => refreshAll()); }
+setInterval(() => { if ($('session').value) loadPerms(); }, 5000);
+</script>
+</body>
+</html>
