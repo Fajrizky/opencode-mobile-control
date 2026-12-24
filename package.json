@@ -33,7 +33,7 @@
     "panel": "node scripts/serve-panel.mjs"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.2.7"
+    "@opencode/plugin": "^2.6.6"
   },
   "devDependencies": {
     "typescript": "^5.7.0"
